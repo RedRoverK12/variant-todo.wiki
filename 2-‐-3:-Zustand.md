@@ -91,7 +91,7 @@ As previously mentioned, we can elide the `item` and `dispatch` props of `TodoEn
 We _could_ now swap `item` out directly, but remember that, previously, the whole _row_ of our item would rerender when any _part_ of our item changed. We can fix that by splitting our component up further.
 
 Let's start with the checkbox. We'll snip it out of the main component:
-```
+```diff
 // src/todo/entry.tsx
 -         <Checkbox
 -           checked={item.isDone}

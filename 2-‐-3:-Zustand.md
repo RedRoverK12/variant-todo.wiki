@@ -342,6 +342,8 @@ Well, that was a decent chunk of typing! Let's look at where it got us.
 
 ![2024-08-05 17-04-00](https://github.com/user-attachments/assets/0205d9b2-1aa6-4060-9803-dfd9d47b0a6e)
 
-As hoped, when editing the checkbox, title, or notes of an item the rest of the item does _not_ render, unlike before. You _might_ have noticed that the _overall list_ still renders with every change, but that's something we'll fix next time.
+As hoped, when editing the checkbox, title, or notes of an item the rest of the item does _not_ render, unlike before. Note that we _didn't_ need to use `React.memo` on any of our components: we just removed the higher-level components' dependency on the minutia of the item's state. 
+
+You _might_ have noticed that the _overall list_ still renders with every change, but that's something we'll fix next time.
 
 For now, we should be synced up to the `step-3` branch!

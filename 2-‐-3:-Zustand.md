@@ -100,7 +100,7 @@ Let's start with the checkbox. We'll snip it out of the main component:
 +         <IsDone index={index} />
 ```
 
-We could extract our new component into its own file, but it's _pretty specific_ to our `TodoEntry`. Especially in a production codebase, every exported member of a file is another thing to pick through when using autocomplete. By having a balance of public and private components, we can keep our JSX relatively terse, while not making everyone sift through a hundred different similarly-named components.
+We could extract our new component into its own file, but it's _pretty specific_ to our `TodoEntry`. Especially in a large codebase, every exported member of a file is another thing to pick through when using autocomplete. By having a balance of public and private components, we can keep our JSX relatively terse, while not making everyone sift through a hundred different similarly-named components.
 
 All that to say, we'll put our new `IsDone` component at the bottom of `todo/entry`. :wink:
 ```typescript

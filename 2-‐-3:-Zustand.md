@@ -4,7 +4,7 @@ Before we start, make sure you have `step-2` (or your homegrown equivalent) read
 Let's look back to the React Profiler. You'll probably notice a few things, but here, we'll turn our eye to something that happens when adding a note:
 ![2024-08-05 14-08-03](https://github.com/user-attachments/assets/5d35b9ae-0192-40ca-a198-fc791ebc2d45)
 
-Note how `Item 1`, the item I'm adding a note to, _fully_ rerenders, while the other two items do not. This is because we're threading the item state _through_ that component into the dialog. To mitigate this, we _could_ split the item components up further, but we'd _still_ end up rendering intermediate components, even if we don't touch other DOM nodes. Instead, let's try another approach.
+Note how `Item 1`, the item I'm adding a note to, _fully_ rerenders, while the other two items do not. This is because we're threading the item state _through_ that component into the dialog. To mitigate this, we _could_ split the item components up further, but we'd _still_ end up rendering intermediate components, even if we don't touch other DOM nodes. Let's supplement that with another approach.
 
 # Zustand
 Let's pull in a library: [zustand](https://github.com/pmndrs/zustand).

@@ -223,7 +223,7 @@ Finally, we can remove the now-unused `item` in the exported component:
 - const item = useTodoState(s => s[index]);
   const dispatch = useTodoDispatch();
 ```
-We'll see the effects of our labor once we fix up `NotesDialog`.
+We'll see the fruits of our labor once we fix up `NotesDialog`.
 ## NotesDialog
 First step: trim out the prop drilling for the main `NotesDialog`:
 ```diff

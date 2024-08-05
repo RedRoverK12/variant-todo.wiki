@@ -60,7 +60,7 @@ Here's a few notes:
 We'll work top-down, starting at `src/todo/list.tsx`.
 
 ## TodoList
-In `TodoList`, note that we only use the _indices_ of the list within the component itself; the _items_ of the list are being prop-drilled. The individual entries can select that themselves, thanks to `useTodoStore`, so we only really need the indices here:
+In `TodoList`, note that we only use the _indices_ of the list within the component itself; the _items_ of the list are being prop-drilled. The individual entries can select that themselves, thanks to `useTodoState`, so we only really need the indices here:
 
 ```diff
 // src/todo/list.tsx

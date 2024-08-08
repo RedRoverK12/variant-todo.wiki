@@ -344,6 +344,6 @@ Well, that was a decent chunk of typing! Let's look at where it got us.
 
 As hoped, when editing the checkbox, title, or notes of an item the rest of the item does _not_ render, unlike before. Note that we _didn't_ need to use `React.memo` on any of our components: we just removed the higher-level components' dependency on the minutia of the item's state. 
 
-You _might_ have noticed that the _overall list_ still renders with every change, but that's something we'll fix next time.
+You _might_ have noticed that the _overall list_ still renders with every change; we'll fix that soon, but we have another topic to cover before then: variants!
 
 For now, we should be synced up to the `step-3` branch!

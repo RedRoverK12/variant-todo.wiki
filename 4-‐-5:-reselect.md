@@ -1,6 +1,6 @@
-Make sure you're on the `step-3` branch or your local equivalent!
+Make sure you're on the `step-4` branch or your local equivalent!
 # List rerenders
-Last time, we managed to improve our item rerenders, but each change _still_ caused the overall _list_ to rerender:
+While going from step 3 to step 4, we managed to improve our item rerenders, but each change _still_ caused the overall _list_ to rerender:
 ![2024-08-05 17-04-00](https://github.com/user-attachments/assets/14225878-6c55-4049-9781-be6c17c38edc)
 Why is this happening?
 

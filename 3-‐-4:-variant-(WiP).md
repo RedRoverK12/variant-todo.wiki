@@ -1,6 +1,6 @@
 Last time, we optimized our renders by moving from `useReducer` to a `zustand` store on our `step-3` branch. This time, we'll switch things up by adding a new feature.
 
-# Multiple TODO States
+# Multiple Todo States
 In a traditional todo app, we just have checkboxes that represent the state of our items, but we don't _have_ to leave it there. Instead, we can provide finer-grained todo states.
 
 Rather than having two states, todo (off) and done (on), we'll have four: todo, on hold, sleep (until a given date), and done. We _could_ represent this with a union of string literal types:
@@ -271,3 +271,205 @@ Rinse and repeat for our remaining actions:
 +     ),
 ```
 And with that, we can remove the block comment, and typescript should be happy.
+
+# Adding states
+Now let's actually make our user-facing change. Our current definition for a `TodoItem` is:
+```typescript
+// src/todo/types.ts
+export type TodoItem = {
+  isDone: boolean;
+  title: string | undefined;
+  notes: string[];
+};
+```
+`title` and `notes` can stay as they are; we want swap out `isDone` for our new set of states. We'll call our new variant `TodoItemStatus`:
+```typescript
+// src/todo/types.ts
+export const TodoItemStatus = variantModule({
+})
+export type TodoItemStatus<T extends TypeNames<typeof TodoItemStatus> = undefined> =
+ VariantOf<typeof TodoItemStatus, T>;
+```
+
+Next, let's add empty variants for each of our four states:
+```typescript
+// src/todo/types.ts
+export const TodoItemStatus = variantModule({
+  todo: {},
+  onHold: {},
+  sleep: {},
+  done: {}
+})
+```
+Since `sleep` has a payload, namely, the date it's sleeping until, we'll replace that with a call to `fields`:
+```diff
+// src/todo/types.ts
+export const TodoItemStatus = variantModule({
+  todo: {},
+  onHold: {},
+- sleep: {},
++ sleep: fields<{until: Date}>(),
+  done: {}
+})
+```
+We'll swap out `isDone` for our a property of our new type:
+```diff
+// src/todo/types.ts
+export type TodoItem = {
+- isDone: boolean;
++ status: TodoItemStatus;
+  title: string | undefined;
+  notes: string[];
+};
+```
+Which will provoke some type errors. Let's fix the one in this file:
+```diff
+// src/todo/types.ts
+export const emptyItem: TodoItem = {
+- isDone: true,
++ status: TodoItemStatus.todo(),
+  title: undefined,
+  notes: [],
+};
+```
+## Updating Reducer
+In `src/todo/reducer.ts`, we need to split up `userToggledItem` into two new actions: one to set the overall status, and another to set the date we should wait until. This is pretty straightforward, given the ability to access property types in Typescript.
+```diff
+// src/todo/reducer.ts
+- userToggledItem: fields<{ index: number }>(),
++ userSelectedStatus: fields<{ index: number, status: TodoItemStatus["type"] }>(),
++ userSetSleepUntilDate: fields<{ index: number, date: Date }>(),
+```
+This causes some more type errors down in the `todoReducer` implementation. Let's first remove the `userToggledItem` handler:
+```diff
+// src/todo/reducer.ts
+-   userToggledItem: ({ index }) =>
+-     state.map((item, ind) =>
+-       ind === index ? { ...item, isDone: !item.isDone } : item
+-     ),
+```
+And where it was, we'll add two new handlers. To handle `userSelectedStatus`, we'll use another helper from `variant`: `matchLiteral`. This function has the same feel as `match`, but works on strings, rather than on objects. We'll want to copy over the `state.map` code from other actions while we're at it: 
+```typescript
+// src/todo/reducer.ts
+    userSelectedStatus: ({ index, status }) => 
+      state.map((item, ind) =>
+        ind === index ? matchLiteral(status, {}) : item
+      ),
+```
+Now we need to add handlers for each possible status:
+```typescript
+// src/todo/reducer.ts
+    userSelectedStatus: ({ index, status }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matchLiteral(status, {
+              todo: () => {},
+              onHold: () => {},
+              sleep: () => {},
+              done: () => {},
+            })
+          : item
+      ),
+```
+For each of these cases, we return an updated item:
+```typescript
+// src/todo/reducer.ts
+    userSelectedStatus: ({ index, status }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matchLiteral(status, {
+              todo: () => ({ ...item, status: TodoItemStatus.todo() }),
+              onHold: () => ({ ...item, status: TodoItemStatus.onHold() }),
+              sleep: () => ({ ...item, status: TodoItemStatus.sleep() }),
+              done: () => ({ ...item, status: TodoItemStatus.done() }),
+            })
+          : item
+      ),
+```
+You'll notice that the implementation I provided above still has a type error. We need to provide a value for the `until` property somehow. We _could_ just use `new Date()`, but then our reducer would be impure, since its results would depend on when it was run. An alternative is to tweak our action creator to include a timestamp instead.
+
+`fields` is not magic. As far as we've used it, its definition amounts to:
+```typescript
+function fields<T>() {
+  return (input: T) => input
+}
+```
+This means that it's perfectly legitimate to replace fields with an alternative function to tweak our result; the important thing is just that it returns an object of some kind. In this case, we can replace our definition of `userSelectedStatus` with:
+```typescript
+- userSelectedStatus: fields<{
+-   index: number;
+-   status: TodoItemStatus["type"];
+- }>(),
++ userSelectedStatus: (args: {
++   index: number;
++   status: TodoItemStatus["type"];
++ }) => ({ ...args, timestamp: new Date() }),
+```
+Now, when we create an `userSelectedStatus` action, we'll automatically add the timestamp property to it. We can now access it in our handler to fix that type error:
+```typescript
+    userSelectedStatus: ({ index, status, timestamp }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matchLiteral(status, {
+              todo: () => ({ ...item, status: TodoItemStatus.todo() }),
+              onHold: () => ({ ...item, status: TodoItemStatus.onHold() }),
+              sleep: () => ({
+                ...item,
+                status: TodoItemStatus.sleep({ until: timestamp }),
+              }),
+              done: () => ({ ...item, status: TodoItemStatus.done() }),
+            })
+          : item
+      ),
+```
+
+Now we need to add another handler for `userSetSleepUntilDate`. This should only have an effect if our item is currently in the `sleep` state, which gives us an opportunity to show off another matching helper from `variant`: `matcher`. `matcher` is a builder-pattern approach to handling variant cases. First, let's get the map for the handler down, along with the initial `matcher` call:
+```typescript
+    userSetSleepUntilDate: ({ index, date }) =>
+      state.map((item, ind) => (ind === index ? matcher(item.status) : item)),[
+```
+Off of `matcher`, we can use the `when` method to match cases. Let's see what that looks like for the main case we want to handle, `sleep`:
+```typescript
+    userSetSleepUntilDate: ({ index, date }) =>
+      state.map((item, ind) =>
+        ind === index ? matcher(item.status).when(["sleep"], () => {}) : item
+      ),
+```
+To access the value out of a `matcher`, we can use the `complete` method:
+```typescript
+    userSetSleepUntilDate: ({ index, date }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matcher(item.status)
+              .when(["sleep"], () => {})
+              .complete()
+          : item
+      ),
+```
+"What complete method?" you ask? Well, we're getting a type error about that now because we have _not_, in fact, handled all possible cases of our variant, which is where `matcher` puts its type-safety. If we handle our other possible statuses, that little issue will resolve itself. `matcher`'s main appeal is that we can do that with one call to `when`, like so:
+```typescript
+    userSetSleepUntilDate: ({ index, date }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matcher(item.status)
+              .when(["sleep"], () => {})
+              .when(["todo", "onHold", "done"], () => {})
+              .complete()
+          : item
+      ),
+```
+Now we just need to return our (non-)updated `item`s:
+```typescript
+    userSetSleepUntilDate: ({ index, date }) =>
+      state.map((item, ind) =>
+        ind === index
+          ? matcher(item.status)
+              .when(["sleep"], () => ({
+                ...item,
+                status: TodoItemStatus.sleep({ until: date }),
+              }))
+              .when(["todo", "onHold", "done"], () => item)
+              .complete()
+          : item
+      ),
+```

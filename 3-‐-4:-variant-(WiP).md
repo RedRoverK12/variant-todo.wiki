@@ -332,7 +332,7 @@ export const emptyItem: TodoItem = {
   notes: [],
 };
 ```
-## Updating Reducer
+## Updating the Reducer
 In `src/todo/reducer.ts`, we need to split up `userToggledItem` into two new actions: one to set the overall status, and another to set the date we should wait until. This is pretty straightforward, given the ability to access property types in Typescript.
 ```diff
 // src/todo/reducer.ts
@@ -473,3 +473,4 @@ Now we just need to return our (non-)updated `item`s:
           : item
       ),
 ```
+## Updating the Components

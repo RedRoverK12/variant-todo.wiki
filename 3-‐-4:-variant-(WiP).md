@@ -606,4 +606,4 @@ const SleepUntil: React.FC<{ index: number }> = ({ index }) => {
 };
 ```
 
-With that, we've successfully incorporated `variant` into our app, adding a new feature along the way! Next time, we'll do some code cleanup.
+With that, we've successfully incorporated `variant` into our app, adding a new feature along the way! We're now up-to-date with the `step-4` branch. Next time, we'll do some code cleanup.

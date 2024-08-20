@@ -16,9 +16,9 @@ However, this has a problem: presumably, when we're in the `sleep` state, we'd l
 
 Instead, we should really be using a discriminated union, like we did for our action type.
 # Variant
-If we're going to make more use of discriminated unions, let's pull a helper library for them: `variant`.
+If we're going to make more use of discriminated unions, let's pull a helper library for them: `variant`. We'll also be adding a date picker, so we'll pull in `date-fns` and the relevant package from MUI X.
 ```
-yarn add variant
+yarn add variant date-fns @mui/x-date-pickers
 ```
 `variant` gives us some convenience functions for both creating and using discriminated unions (also known as variants). Before we implement our new feature, let's try it out by updating our actions to make use of it.
 
@@ -396,6 +396,7 @@ function fields<T>() {
 ```
 This means that it's perfectly legitimate to replace fields with an alternative function to tweak our result; the important thing is just that it returns an object of some kind. In this case, we can replace our definition of `userSelectedStatus` with:
 ```typescript
+// src/todo/reducer.ts
 - userSelectedStatus: fields<{
 -   index: number;
 -   status: TodoItemStatus["type"];
@@ -407,6 +408,7 @@ This means that it's perfectly legitimate to replace fields with an alternative 
 ```
 Now, when we create an `userSelectedStatus` action, we'll automatically add the timestamp property to it. We can now access it in our handler to fix that type error:
 ```typescript
+// src/todo/reducer.ts
     userSelectedStatus: ({ index, status, timestamp }) =>
       state.map((item, ind) =>
         ind === index
@@ -425,11 +427,13 @@ Now, when we create an `userSelectedStatus` action, we'll automatically add the 
 
 Now we need to add another handler for `userSetSleepUntilDate`. This should only have an effect if our item is currently in the `sleep` state, which gives us an opportunity to show off another matching helper from `variant`: `matcher`. `matcher` is a builder-pattern approach to handling variant cases. First, let's get the map for the handler down, along with the initial `matcher` call:
 ```typescript
+// src/todo/reducer.ts
     userSetSleepUntilDate: ({ index, date }) =>
       state.map((item, ind) => (ind === index ? matcher(item.status) : item)),[
 ```
 Off of `matcher`, we can use the `when` method to match cases. Let's see what that looks like for the main case we want to handle, `sleep`:
 ```typescript
+// src/todo/reducer.ts
     userSetSleepUntilDate: ({ index, date }) =>
       state.map((item, ind) =>
         ind === index ? matcher(item.status).when(["sleep"], () => {}) : item
@@ -437,6 +441,7 @@ Off of `matcher`, we can use the `when` method to match cases. Let's see what th
 ```
 To access the value out of a `matcher`, we can use the `complete` method:
 ```typescript
+// src/todo/reducer.ts
     userSetSleepUntilDate: ({ index, date }) =>
       state.map((item, ind) =>
         ind === index
@@ -448,6 +453,7 @@ To access the value out of a `matcher`, we can use the `complete` method:
 ```
 "What complete method?" you ask? Well, we're getting a type error about that now because we have _not_, in fact, handled all possible cases of our variant, which is where `matcher` puts its type-safety. If we handle our other possible statuses, that little issue will resolve itself. `matcher`'s main appeal is that we can do that with one call to `when`, like so:
 ```typescript
+// src/todo/reducer.ts
     userSetSleepUntilDate: ({ index, date }) =>
       state.map((item, ind) =>
         ind === index
@@ -460,6 +466,7 @@ To access the value out of a `matcher`, we can use the `complete` method:
 ```
 Now we just need to return our (non-)updated `item`s:
 ```typescript
+// src/todo/reducer.ts
     userSetSleepUntilDate: ({ index, date }) =>
       state.map((item, ind) =>
         ind === index
@@ -474,3 +481,129 @@ Now we just need to return our (non-)updated `item`s:
       ),
 ```
 ## Updating the Components
+Now we need to update `src/todo/entry.tsx`. First, let's rename the `IsDone` component to `Status`:
+```diff
+// src/todo/entry.tsx
+-       <IsDone index={index} />
++       <Status index={index} />
+...
+-const IsDone: React.FC<{ index: number }> = ({ index }) => {
+-const Status: React.FC<{ index: number }> = ({ index }) => {
+```
+This component will now be where we select one of our four possible statuses, so we'll need to grab `status.type` off of our item:
+```diff
+// src/todo/entry.tsx
+- const isDone = useTodoState(s => s[index].isDone);
++ const status = useTodoState(s => s[index].status.type);
+```
+Now we'll swap out our `Checkbox` for a `Select`:
+```diff
+// src/todo/entry.tsx
+-   <Checkbox
+-     checked={isDone}
+-     onChange={() => dispatch(TodoAction.userToggledItem({ index }))}
+-   />
++   <Select
++     autoWidth
++     value={status}
++     size="small"
++     onChange={s =>
++       dispatch(
++         TodoAction.userSelectedStatus({
++           index,
++           status: s.target.value as typeof status,
++         })
++       )
++     }
++   >
++     <MenuItem value="todo">Todo</MenuItem>
++     <MenuItem value="onHold">On Hold</MenuItem>
++     <MenuItem value="sleep">Sleep</MenuItem>
++     <MenuItem value="done">Done</MenuItem>
++   </Select>
+```
+(You'll note the cast in our new action. MUI's event here also handles a browser autofill, which _could_ be any string. Here we just cast to move along, but this is one of the reasons we don't use MUI's select directly in production code.)
+
+We also need to add a way to select the date when we're in the `sleep` status. We _could_ handle this inside of the `Status` component, but that would cause the select to rerender when we pick a date; not the biggest deal, but why rerender what's not needed?
+
+Instead, we'll add a new component, `SleepUntil`, to our entry row:
+```diff
+// src/todo/entry.tsx
+export const TodoEntry: React.FC<{
+  index: number;
+}> = memo(({ index }) => {
+  ...
+      <Grid item>
+        <Status index={index} />
+      </Grid>
++     <Grid item>
++       <SleepUntil index={index} />
++     </Grid>
+      <Grid item flex={1}>
+        <Title index={index} />
+      </Grid>
+  ...
+});
+
+const Status: React.FC<{ index: number }> = ({ index }) => {
+  ...
+};
+
++const SleepUntil: React.FC<{ index: number }> = ({ index }) => {
++ return <></>;
++};
+```
+Now, we'll use `matcher` again to pull out the `untilDate` out of the `sleep` variant, returning undefined otherwise:
+```typescript
+// src/todo/entry.tsx
+const SleepUntil: React.FC<{ index: number }> = ({ index }) => {
+  const untilDate = useTodoState(s =>
+    matcher(s[index].status)
+      .when(["sleep"], ({ until }) => until)
+      .when(["todo", "onHold", "done"], () => undefined)
+      .complete()
+  );
+  return <></>;
+};
+```
+Before we can actually render a date picker, we'll need to add the date-fns adapter to the top of our app:
+```diff
+// src/App.tsx
+import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFnsV3";
+
+function App() {
+  return (
++   <LocalizationProvider dateAdapter={AdapterDateFns}>
+      <Grid container flexDirection="row" width="100%" height="100vh" gap={2}>
+        ...
+      </Grid>
++   </LocalizationProvider>
+  );
+}
+```
+Now we can go back to `SleepUntil`, and conditionally render a `DatePicker`
+```typescript
+// src/todo/entry.tsx
+const SleepUntil: React.FC<{ index: number }> = ({ index }) => {
+  const untilDate = useTodoState(s =>
+    matcher(s[index].status)
+      .when(["sleep"], ({ until }) => until)
+      .when(["todo", "onHold", "done"], () => undefined)
+      .complete()
+  );
+  const dispatch = useTodoDispatch();
+  if (untilDate === undefined) return <></>;
+  return (
+    <DatePicker
+      slotProps={{ textField: { size: "small" } }}
+      sx={theme => ({ width: theme.spacing(20) })}
+      value={untilDate}
+      onChange={date =>
+        date && dispatch(TodoAction.userSetSleepUntilDate({ index, date }))
+      }
+    />
+  );
+};
+```
+
+With that, we've successfully incorporated `variant` into our app, adding a new feature along the way! Next time, we'll do some code cleanup.

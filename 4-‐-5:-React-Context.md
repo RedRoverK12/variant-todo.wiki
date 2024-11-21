@@ -38,7 +38,7 @@ export const EntryIndexContext = Context as Pick<
 
 The `as` here prevents consumers from accidentally using `useContext` to get an unchecked value, while still allowing us to access the Provider, albeit with a more restricted type.
 
-# Providing our context value:
+# Providing our context value
 First, we head to `src/todo/list.tsx`, and wrap our entries inside of our new provider.
 ```diff
 // src/todo/list.tsx

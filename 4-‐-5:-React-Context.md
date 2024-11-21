@@ -1,89 +1,213 @@
 Make sure you're on `step-4`!
-# Context problems
-Last time, we used selectors to prevent the `TodoList` component from rendering unnecessarily. We _could_ also use selectors for our individual items, but there's a problem: remember that a selector remembers _the last_ result it saw. If we use one selector for all of our items, the memoization will never come into play unless the list is only one item long; not very helpful.
+# Prop drilling
+Currently, we're doing a decent amount of prop drilling, primarily surrounding the `index` of an entry. While this really isn't too bad, it _is_ a bit cumbersome, and in a production app, we might be dragging along a lot more than a single number. Let's see how it goes if we use a React Context to mitigate this problem.
 
-We'd be better off if we could construct a new set of selectors for each item in our list. We could do this via hooks:
+# Creating Context
+We'll place the definition of our context inside of a new file:
 ```typescript
-export const useSelectItem = (index: number) => useMemo(() => ({
-  selectA: createSelector(selectRoot, root => root[index]...),
-  selectB: createSelector(selectRoot, root => root[index]...),
-}),[index])
+// src/todo/entry-index-context.ts
+import * as React from "react";
+
+const Context = React.createContext<number | undefined>(undefined);
 ```
-The problem here is, hooks aren't magically linked together. Calling `useSelectItem` in two different places will result in multiple instances of our selectors being created, resulting in needless garbage to collect and fewer memoized computations.
 
-We could fix that issue by putting the selectors in context instead:
+Note that we're not _exporting_ the context as-is. We don't have a good numeric default for this context, so we're setting it to undefined. If we directly exported the context, we'd then have to deal with `undefined` all over the place.
+
+When it comes to accessing the context value, we'll use a little bit of trickery. We'll export a hook which accesses the index directly. If the index is undefined, we'll throw an error; otherwise, we'll pass the value along. While this _does_ introduce a runtime error, it should be thrown as soon as possible, making it unlikely to impact an end user.
+
 ```typescript
-type ItemSelectors = {
-  selectA: (state: TodoState) => A;
-  selectB: (state: TodoState) => B;
+// src/todo/entry-index-context.ts
+...
+export const useEntryIndex = () => {
+  const index = React.useContext(Context);
+  if (index === undefined)
+    throw "useEntryIndex called outside of EntryIndexProvider";
+  return index;
+};
+```
+
+We'll also need to provide a way to set the value. We _could_ define a provider in this file, but that would break `react-refresh`. Instead, we'll tell a white lie while exporting the context under a different name:
+```typescript
+// src/todo/entry-index-context.ts
+...
+export const EntryIndexContext = Context as Pick<
+  React.Context<number>,
+  "Provider"
+>;
+```
+
+The `as` here prevents consumers from accidentally using `useContext` to get an unchecked value, while still allowing us to access the Provider, albeit with a more restricted type.
+
+# Providing our context value:
+First, we head to `src/todo/list.tsx`, and wrap our entries inside of our new provider.
+```diff
+// src/todo/list.tsx
+-import { Fragment } from "react";
+...
+      {indices.map(index => (
+-       <Fragment key={index}>
+-         <TodoEntry index={index} />
+-         <Divider />
+-       </Fragment>
++       <EntryIndexContext.Provider key={index} value={index}>
++         <TodoEntry />
++         <Divider />
++       </Fragment>
+      ))}
+```
+
+# Consuming our context value
+Now we'll head over to `src/todo/entry.tsx` and start using it. First, `TodoEntry` itself:
+```diff
+// src/todo/entry.tsx
+import { DatePicker } from "@mui/x-date-pickers";
++import { useEntryIndex } from "./entry-index-context";
+
+-export const TodoEntry: React.FC<{
+- index: number;
+-}> = memo(({ index }) => {
++export const TodoEntry: React.FC = memo(() => {
+  const dispatch = useTodoDispatch();
++ const index = useEntryIndex();
+  return (
+    <Grid container alignItems="center" item width="100%">
+      <Grid item>
+-       <Status index={index} />
++       <Status />
+      </Grid>
+      <Grid item>
+-       <SleepUntil index={index} />
++       <SleepUntil />
+      </Grid>
+      <Grid item flex={1}>
+-       <Title index={index} />
++       <Title />
+      </Grid>
+      <Grid item>
+-       <ViewNotes index={index} />
++       <ViewNotes />
+        <IconButton
+          onClick={() => dispatch(TodoAction.userRemovedItem({ index }))}
+        >
+          <Delete />
+        </IconButton>
+      </Grid>
+    </Grid>
+  );
+});
+```
+
+Now `Status`:
+```diff
+// src/todo/entry.tsx
+-const Status: React.FC<{ index: number }> = ({ index }) => {
++const Status: React.FC = () => {
++ const index = useEntryIndex();
+  const status = useTodoState(s => s[index].status.type);
   ...
-}
-const ItemContext = createContext<ItemSelectors | undefined>(undefined);
-export const useItemSelectors = () => useContext(ItemContext);
-export const ItemProvider: React.FC<{index: number, children: React.ReactNode}> = ({children, index}) => {
-  const selectors = useMemo(() => ({
-    selectA: createSelector(selectRoot, root => root[index]...),
-    selectB: createSelector(selectRoot, root => root[index]...),
-    ...
-  }),[index])
-  return <ItemContext.Provider value={selectors}>{children}</ItemContext.Provider>
-}
+};
 ```
-However, this would come with a major disadvantage: for each set of selectors we define, we need to create a new context. If nothing else, that would be cumbersome.
+`SleepUntil`:
+```diff
+// src/todo/entry.tsx
+-const SleepUntil: React.FC<{ index: number }> = ({ index }) => {
++const SleepUntil: React.FC = () => {
++ const index = useEntryIndex();
+  const untilDate = useTodoState(s =>
+  ...
+};
+```
+`Title`:
+```diff
+// src/todo/entry.tsx
+-const Title: React.FC<{ index: number }> = ({ index }) => {
++const Title: React.FC = () => {
++ const index = useEntryIndex();
+  const title = useTodoState(s => s[index].title ?? "");
+  ...
+};
+```
+and `ViewNotes`:
+```diff
+// src/todo/entry.tsx
+-const ViewNotes: React.FC<{ index: number }> = ({ index }) => {
++const ViewNotes: React.FC = () => {
+  const [dialogIsOpen, setDialogIsOpen] = useState(false);
+  return (
+    <>
+      <IconButton onClick={() => setDialogIsOpen(true)}>
+        <Note />
+      </IconButton>
+      <NotesDialog
+        isOpen={dialogIsOpen}
+-       itemIndex={index}
+        onClose={() => setDialogIsOpen(false)}
+      />
+    </>
+  );
+};
+```
+Now we need to update the components within `src/todo/notes-dialog.tsx`. First `NotesDialog`:
+```diff
+import { TodoAction } from "./reducer";
++import { useEntryIndex } from "./entry-index-context";
 
-# Adding Bunshi
-The [bunshi](https://www.bunshi.org/) library provides an alternative solution to this conundrum. Let's install it:
+// src/todo/entry.tsx
+export const NotesDialog: React.FC<{
+  isOpen: boolean;
+- itemIndex: number;
+  onClose: () => void;
+-}> = ({ isOpen, itemIndex, onClose }) => {
++}> = ({ isOpen, onClose }) => {
+  const [noteIndex, setNoteIndex] = useState<number>();
+  const [showNewNote, setShowNewNote] = useState(false);
+  return (
+    <Dialog open={isOpen} onClose={onClose} fullWidth>
+      {noteIndex !== undefined ? (
+        <ShowNote
+-         itemIndex={itemIndex}
+          noteIndex={noteIndex}
+          goBack={() => setNoteIndex(undefined)}
+        />
+      ) : showNewNote ? (
+-       <ShowNote itemIndex={itemIndex} goBack={() => setShowNewNote(false)} />
++       <ShowNote goBack={() => setShowNewNote(false)} />
+      ) : (
+        <PickNote
+-         itemIndex={itemIndex}
+          goToShowNote={ind => setNoteIndex(ind)}
+          goToNewNote={() => setShowNewNote(true)}
+        />
+      )}
+    </Dialog>
+  );
+};
 ```
-yarn add bunshi
+then `PickNote`:
+```diff
+const PickNote: React.FC<{
+- itemIndex: number;
+  goToShowNote: (index: number) => void;
+  goToNewNote: () => void;
+-}> = ({ itemIndex, goToShowNote, goToNewNote }) => {
++}> = ({ goToShowNote, goToNewNote }) => {
++ const itemIndex = useEntryIndex();
+  const title = useTodoState(
+  ...
+};
 ```
-Much like React context, `bunshi`'s scoped state works through provider components. _Unlike_ context, we can use that state inside of memoized blocks known as `molecules`.
+and finally `ShowNote`:
+```
+const ShowNote: React.FC<{
+- itemIndex: number;
+  noteIndex?: number;
+  goBack: () => void;
+-}> = ({ itemIndex, noteIndex, goBack }) => {
++}> = ({ noteIndex, goBack }) => {
++ const itemIndex = useEntryIndex();
+  const title = useTodoState(s => {
+  ...
+};
+```
 
-To see what I mean, let's create a new file: `src/todo/scopes.ts`:
-```typescript
-// src/todo/scopes.ts
-import { createScope, molecule, use } from "bunshi";
-```
-
-We'll create a scope: this is a container for a value, similar to a react context, which can be overridden for parts of the react component tree.
-```typescript
-// src/todo/scopes.ts
-export const maybeItemIndexScope = createScope<number | undefined>(undefined);
-```
-
-Now, we'll create a molecule. The `molecule` function takes a callback; within the callback, we can call the `use` function to get the value of a scope, or another molecule, registering it as a dependency. In this case, we use it to remove the undefined case by throwing an error; this should catch a misuse of the molecule close to the start of our application.
-```typescript
-// src/todo/scopes.ts
-export const itemIndexMolecule = molecule(() => {
-  const maybeIndex = use(maybeIndexScope);
-  if (maybeIndex === undefined)
-    throw "indexMolecule used outside of provider";
-  return maybeIndex;
-});
-```
-
-Let's use that to create a couple of selectors, too:
-```typescript
-// src/todo/scopes.ts
-export const sharedItemSelectorsMolecule = molecule(() => {
-  const index = use(itemIndexMolecule);
-  const selectItem = createSelector(selectRoot, root => root[index]);
-  return {
-    item: selectItem,
-    title: createSelector(selectItem, item => item.title),
-  };
-});
-```
-
-While we're here, we can also add a scope for our note index:
-```typescript
-// src/todo/scopes.ts
-export const maybeNoteIndexScope = createScope<number | undefined>();
-```
-
-Molecules can rely on more than one scope, so we can use both our scopes to make a note selector:
-```
-// src/
-```
-
-We _could_ add all of our selectors here, but an advantage of using bunshi is that we don't _have_ to, so we'll show that off in a moment.
-# Providing our scope
+With that, we've successfully removed the need to thread the item index through the item's component tree, and should be up-to-date with the `step-5` branch! Next time, we'll return to optimization.
